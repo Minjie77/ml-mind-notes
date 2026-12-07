@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>机器学习思维笔记</title>
+<style>
+:root { color-scheme: light dark; --font-size-base: 16px; --foreground: CanvasText; --border: GrayText; font-family: system-ui,sans-serif; }
+body {max-width: 1050px; margin: 0 auto; padding: clamp(14px,4vw,42px); line-height:1.65}
+h1,h2,h3,p {margin:0}
+.viz-row {display:flex;flex-wrap:wrap;gap:.5rem}
+.btn {font:inherit;padding:.35rem .65rem;border:1px solid GrayText;border-radius:.45rem;background:Canvas;color:CanvasText;cursor:pointer}
+.btn[aria-pressed=true] {background:Highlight;color:HighlightText;border-color:Highlight}
+[data-reading] {border-block-start:1px solid GrayText;padding-block-start:1rem}
+</style>
+<script>
+window.openai = {
+  get widgetState() {
+    try { return JSON.parse(localStorage.getItem('ml-mind-notes')); } catch { return null; }
+  },
+  async setWidgetState(state) { localStorage.setItem('ml-mind-notes', JSON.stringify(state)); }
+};
+</script>
+</head>
+<body>
+<section id="ml-note">
+<h1>机器学习面试思维笔记</h1>
+<div class="viz-row" role="group" aria-label="阅读视图">
+<button class="btn" data-view="map" aria-pressed="true">思维导图</button>
+<button class="btn" data-view="key" aria-pressed="false">提炼重点</button>
+<button class="btn" data-view="detail" aria-pressed="false">知识解析</button>
+</div>
+<div class="viz-row" role="group" aria-label="知识结构">
+<button class="btn" data-route="system" aria-pressed="true">建模系统</button>
+<button class="btn" data-route="concept" aria-pressed="false">道法术器</button>
+<button class="btn" data-route="links" aria-pressed="false">跨题关联</button>
+</div>
+<div data-content></div>
+<div data-reading aria-live="polite"></div>
+</section>
+<style>
+#ml-note {display:grid;gap:var(--font-size-base);color:var(--foreground)}
+#ml-note .branches {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 190px),1fr));gap:var(--font-size-base)}
+#ml-note .branch,#ml-note .reading {display:grid;align-content:start;gap:calc(var(--font-size-base)*.5)}
+#ml-note .branch h3 {border-block-start:1px solid var(--border);padding-block-start:calc(var(--font-size-base)*.5)}
+#ml-note .chain {display:flex;flex-wrap:wrap;align-items:center;gap:calc(var(--font-size-base)*.35)}
+#ml-note .chains {display:grid;gap:var(--font-size-base)}
+#ml-note .reading ul {margin:0;padding-inline-start:1.4em}
+</style>
+<script>
+(() => {
+const root = document.getElementById('ml-note');
+const rows = {
+goal:['目标与泄漏','先定预测时点、标签和错判代价。','以申请时预测违约为例，催收次数发生在预测之后，放进训练会泄漏。上线后被拒客户通常缺少贷后标签，策略会改变可观察的样本。','需求决定标签和切分→split|错判代价决定验收指标→eval'],
+split:['切分、交叉验证与小样本','让验证环境尽量与真实使用一致。','分类可分层，同人多条记录按组，预测未来按时间。5 折每次用四折拟合、一折验证。填补、分箱、筛选与采样都在当前训练折内拟合。小样本先数独立个体和正例，选简单模型并报告各折波动。','训练折决定预处理统计量→clean|验证完整与删减模型→select'],
+clean:['清洗与缺失','先审计，再按原因处理。','查重复、类型、单位、范围与缺失模式。数值可用中位数、分组统计、模型填补；类别可设缺失类；时间序列只用时点前信息。保留真实极端值或对比截尾。可加入缺失指示列。','清洗后构造数值表示→encode|上线可用性来自预测时点→goal'],
+encode:['标准化与 One-hot','处理量纲和类别表示。','Z-score 为 (x−均值)/标准差；Min-Max 为 (x−最小值)/(最大值−最小值)；稳健缩放用中位数和四分位距。One-hot 将职业拆成多个 0/1 列，避免传递虚假的类别顺序。距离模型通常需要考虑尺度，常规树按顺序切分。','尺度改变距离与核→svm|类别也可由树原生处理→tree|距离影响聚类分组→cluster'],
+bin:['分箱、WOE 与 IV','把区间变成可比较的风险组。','等宽、等频、业务阈值和监督分箱使用不同定界依据。设 gᵢ、bᵢ 为该箱占全部好、坏样本的比例。WOEᵢ=ln(gᵢ/bᵢ)，IV=Σ(gᵢ−bᵢ)WOEᵢ。零频先合箱或平滑。检查小箱与跨期稳定性。','树在模型内部反复切区间→tree|IV 可作单变量过滤→select'],
+select:['变量筛选与变量过多','用同一切分比较完整模型与删减模型。','过滤法用互信息、相关性、IV；包裹法反复比较子集，如 RFE；嵌入法如 L1。先查泄漏、常量和重复。比较验证效果、跨折稳定性和采集成本。相关变量宜按组消融。','L1 约束系数→regular|在训练折内筛选→split'],
+balance:['类别不均衡','分别检查训练、评价和行动规则。','千人仅十人违约时，全判正常也有 99% 准确率。训练层可加权或采样，评价层看 PR、召回，行动层调阈值。验证数据保留实际分布。固定复核名额下，调阈值无法改善前 K 名排序。','类别权重改变损失→loss|阈值改变误报和漏报→eval'],
+loss:['损失函数','损失定义训练时怎样惩罚错误。','MSE=误差平方，对大误差敏感；MAE=误差绝对值；Huber 小误差用平方、大误差近似线性。二分类交叉熵为 −[y ln p+(1−y)ln(1−p)]。Hinge 为 max(0,1−yf(x))。','损失梯度决定提升树下一轮修正→ensemble|目标可加入正则惩罚→regular|间隔约束导出 Hinge→svm'],
+regular:['正则、复杂度与过拟合','有限样本能支撑多细的规律？','L1 加 λΣ|w|，可产生零系数；L2 加 λΣw²，抑制大权重。复杂度还取决于树深和叶数、核参数、网络结构。训练强而验证弱时，查切分和泄漏，再比较剪枝、早停、特征缩减与补充有效样本。','树用剪枝限制复杂度→tree|SVM 用间隔和参数控制→svm|正则强度由验证选→split'],
+tree:['决策树、信息增益与剪枝','树用一连串问题把相似标签分到一起。','H=−Σp log₂p。信息增益=父节点熵−子节点加权熵。CART 常用基尼或平方误差。预剪枝限制生长，后剪枝比较误差与叶数。树容易解释阈值和交互，单树较不稳定。类别字段可原生切分或先编码，取决于实现。','单树变成集成的基学习器→ensemble|神经网络也可学非线性→network|对照建模前分箱→bin'],
+ensemble:['Bagging、Boosting 与集成','分别训练再合并，或逐轮学习修正。','Bagging 对重采样训练的模型做平均或投票，随机森林还随机采样候选特征。GBDT 逐轮拟合损失的负梯度。软投票平均概率。Stacking 用折外预测训练组合模型。','Boosting 可用二阶目标与树正则→xgb|折外预测依赖切分→split'],
+xgb:['XGBoost 原理与参数','用同一验证预算比较不同 GBDT 实现。','每轮加一棵树，用损失的一阶 g、二阶 h 近似改进收益：Σ(gf+½hf²)+γT+½λΣw²。控制项包括轮数与学习率、深度与最小子节点权重、行列采样、最小切分收益及 L1/L2。实现也可学习缺失值去向。','沿损失梯度改进预测→loss|树结构惩罚对应复杂度→regular'],
+svm:['SVM 手推与核函数','从距离到最大间隔，再到内积替换。','① 平面 f=w·x+b=0，点到面距离 |f|/‖w‖。② 缩放使两条间隔线为 f=±1，间隔宽 2/‖w‖。硬间隔最小化 ½‖w‖²，约束 yᵢfᵢ≥1。③ 软间隔目标加 CΣξᵢ，约束 yᵢfᵢ≥1−ξᵢ、ξᵢ≥0，消去 ξ 得 Hinge。④ 拉格朗日求偏导得 w=Σαᵢyᵢxᵢ、Σαᵢyᵢ=0 和 0≤αᵢ≤C。最大化 Σαᵢ−½ΣαᵢαⱼyᵢyⱼK(xᵢ,xⱼ)。⑤ 用 0<αₛ<C 的支持向量算 b，预测取 sign(ΣαᵢyᵢK(xᵢ,x)+b)。线性核用内积，多项式核用 (γx·z+r)ᵈ，RBF 用 exp(−γ‖x−z‖²)，Sigmoid 需检验核的有效性。','尺度影响间隔与核→encode|C 与核参数控制复杂度→regular'],
+network:['树与神经网络','树递归切分，网络通过多层变换学习表示。','树易表达表格阈值与交互，支持路径解释。神经网络常以梯度优化交叉熵或回归损失，适合图像、文本等需要学习表示的输入。对比时谈数据量、解释需求、训练成本和独立集效果。','损失定义优化方式→loss|用同一验证比较模型→split'],
+cluster:['K-means 聚类','没有标签时，按距离把样本分组。','给定 K，交替把点分配给最近中心，再把中心更新为组内均值，降低簇内平方距离；对量纲、离群点和初始化敏感。','距离受特征尺度影响→encode'],
+eval:['指标、ROC 与阈值','先区分排序、概率与行动表现。','Precision=TP/(TP+FP)，Recall=TP/(TP+FN)，F1 为二者调和平均。ROC 按分数从高到低移动阈值，同分一起纳入，横轴 FPR=FP/(FP+TN)，纵轴 Recall。少数类可看 PR/AP，概率用途看校准，回归可看 MAE/RMSE/R²。固定名额可看前 K 名表现。','阈值取决于错判代价和容量→goal|不均衡时准确率会掩盖漏报→balance'],
+tools:['工程工具与数据结构','用一个真实项目说明熟悉程度。','SQL 取预测时点快照，Python Pipeline 串预处理与验证，Git 记录实验，Linux 排查进程和日志。C 可讲指针与内存，Java 可讲集合与异常。数据结构按操作记：数组索引、链表插删、栈后进先出、队列先进先出、哈希查找、堆取 Top-K、树层级、图关系。','用流水线减少验证泄漏→split'],
+career:['学习渠道与求职方向','用经历说明学习方法和岗位偏好。','学习渠道可用课程理解概念、文档核对行为、小数据复现、项目记录反例。偏数据挖掘就讲问题定义到落地；偏算法研究就讲基线、假设、消融与误差分析。','把项目证据落到可复现实验→tools']
+};
+const routes = {
+system:[['目标与数据','goal split clean encode bin select'],['训练与模型','balance loss regular tree ensemble xgb svm network cluster'],['验证与行动','eval goal'],['工程与表达','tools career']],
+concept:[['道 · 目标与约束','goal regular'],['法 · 可证实流程','split clean select eval'],['术 · 实现方法','encode bin balance loss tree ensemble xgb svm network cluster'],['器 · 复现与表达','tools career']],
+links:[['数据如何支撑可信验证','goal split clean select'],['从区间到树集成','bin tree ensemble xgb'],['约束如何缓解过拟合','loss regular svm split'],['从少数类到行动','balance eval goal'],['量纲如何改变距离','encode svm cluster']]
+};
+const saved = window.openai?.widgetState?.privateContent;
+let route = Object.hasOwn(routes,saved?.route) ? saved.route : 'system';
+let view = ['map','key','detail'].includes(saved?.view) ? saved.view : 'map';
+let id = Object.hasOwn(rows,saved?.id) ? saved.id : 'goal';
+const main = root.querySelector('[data-content]');
+const panel = root.querySelector('[data-reading]');
+function node(key, label = rows[key][0]) {
+  return '<button type="button" class="btn" data-node="'+key+'" aria-pressed="'+(key===id)+'">'+label+'</button>';
+}
+function render() {
+  for (const b of root.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', b.dataset.view===view);
+  for (const b of root.querySelectorAll('[data-route]')) b.setAttribute('aria-pressed', b.dataset.route===route);
+  const [title,key,detail,links] = rows[id];
+  main.innerHTML = view==='detail' ? '' :
+    '<div class="'+(route==='links' || view==='key' ? 'chains' : 'branches')+'">'+routes[route].map(([label, ids]) =>
+      '<section class="branch"><h3>'+label+'</h3>'+
+      (view==='key' ? '<ul>'+ids.split(' ').map(k=>'<li>'+node(k)+' '+rows[k][1]+'</li>').join('')+'</ul>' :
+      '<div class="chain">'+ids.split(' ').map(k=>node(k)).join(route==='links' ? '<span aria-hidden="true">→</span>' : ''))+
+      (view==='map' ? '</div>' : '')+'</section>').join('')+'</div>';
+  panel.innerHTML='<section class="reading"><h2>'+title+'</h2><p>'+key+'</p>'+
+    (view==='detail' ? '<p>'+detail+'</p>' : '<div>'+ '<button type="button" class="btn" data-view="detail">展开解析</button></div>')+
+    '<h3>关联知识</h3><div class="viz-row">'+links.split('|').map(link=>{
+      const [label,target]=link.split('→');
+      return node(target,label+' → '+rows[target][0]);
+    }).join('')+'</div></section>';
+}
+root.addEventListener('click', event => {
+  const b=event.target.closest('button');
+  if (!b) return;
+  if (b.dataset.route) {route=b.dataset.route;if(view==='detail') view='map';}
+  if (b.dataset.view) view=b.dataset.view;
+  if (b.dataset.node) id=b.dataset.node;
+  render();
+  window.openai?.setWidgetState?.({modelContent:{topic:rows[id][0],view},privateContent:{id,route,view}})?.catch(()=>{});
+  if (!b.isConnected) {
+    const target=[...root.querySelectorAll('[data-node]')].find(e=>e.dataset.node===id);
+    (target || root.querySelector('[data-view="'+view+'"]')).focus();
+  }
+});
+render();
+})();
+</script>
+
+</body>
+</html>
